@@ -195,10 +195,16 @@ while the tray already says `failed`.
    A second launch never re-runs setup (`setupDone` in `settings.json`, written by main only, never readable
    or writable from the page). `continue` after the accounts step waits until one account signed in;
    "classify and sort" shows the same native go-live confirm the accounts screen uses, and declining falls
-   back to classify only. The model step's engine work is `model detect|pull|save` (below); a pull streams
-   one JSON line per stage, cancelling it sends **exactly one** SIGTERM (a second would make the engine exit
-   130 and skip its cleanup). The only `shell.openExternal` in the app is one fixed URL (`ollama.com/download`),
-   on the "install Ollama" click, with nothing built from page input; boundaries.test.ts pins that rule.
+    back to classify only. The model step's engine work is `model detect|pull|save` (below); a pull streams
+    one JSON line per stage, cancelling it sends **exactly one** SIGTERM (a second would make the engine exit
+    130 and skip its cleanup). "Use another model" on a shared model another app set up is its own `setup`
+    op (`useAnotherModel`), not another probe: a second probe answers the same reachable shared block and
+    repaints the same screen. Main keeps that choice for the session, so the step then shows the ordinary
+    probe result (the model chooser and the runtime address), and a later save describes the runtime this
+    session probed. The shared file is never deleted by the choice: only a save replaces it, so leaving the
+    preset and never saving changes nothing for the other app. The only `shell.openExternal` in the app is one
+    fixed URL (`ollama.com/download`), on the "install Ollama" click, with nothing built from page input;
+    boundaries.test.ts pins that rule.
    The two notification switches are the same two rows on the settings screen, so a user who skipped setup can
    still turn them on.
 

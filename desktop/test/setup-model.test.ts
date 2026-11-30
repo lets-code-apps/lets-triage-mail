@@ -159,6 +159,26 @@ test('stepFromDetect: a reachable runtime becomes found, none becomes not-found'
 	assert.equal(none.state, 'not-found');
 });
 
+// Round-3 finding: "use another model" on the shared screen re-probed and landed back on the same
+// shared view. The flag is how main records that session choice; the step must then show the ordinary
+// probe result - the model chooser and the runtime address field - while the shared file stays put.
+test('stepFromDetect: "use another model" ignores a reachable shared block and shows the chooser', () => {
+	const shared = { runtime: 'ollama', url: 'http://127.0.0.1:11434', model: 'qwen3:14b', setBy: 'rag docs', reachable: true };
+	const probe = { runtime: 'ollama', url: 'http://127.0.0.1:11434', reachable: true, usable: ['qwen3:14b', 'qwen3:8b'], error: null };
+	const left = stepFromDetect({ ok: true, runtimes: [probe], shared, error: null }, 24, false);
+	assert.equal(left.state, 'found');
+	assert.equal(left.data.model, 'qwen3:8b', 'the recommendation for this Mac, not the shared preset');
+	assert.equal(left.data.sharedModel, undefined, 'the step no longer claims a shared model');
+	const view = modelView('found', left.data);
+	assert.deepEqual(view.options?.map((option) => option.value), ['qwen3:14b', 'qwen3:8b'], 'the chooser offers the installed models');
+	assert.ok((view.fields ?? []).some((field) => field.label === 'runtime address'), 'the runtime address can be typed in');
+	// Same choice with the probes off: not-found, never the shared screen again.
+	const quiet = stepFromDetect({ ok: true, runtimes: [{ ...probe, reachable: false, usable: [] }], shared, error: null }, 24, false);
+	assert.equal(quiet.state, 'not-found');
+	// And the flag is only what the session chose: without it the shared block still wins.
+	assert.equal(stepFromDetect({ ok: true, runtimes: [probe], shared, error: null }, 24).state, 'shared');
+});
+
 test('stepView dispatches the model step through modelView', () => {
 	const view = stepView({ step: 'model', state: 'ready', data: data({ checkAnswer: ANSWERED }) });
 	assert.equal(view.title, 'model');

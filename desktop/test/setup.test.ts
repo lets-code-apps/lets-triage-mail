@@ -217,3 +217,59 @@ test('three honest answers: digest, settings and start run in that order and the
 	assert.deepEqual(result, { kind: 'done' });
 });
 
+// Round-3 finding 1 ("use another model" cannot leave the shared-model screen): the same extraction
+// trick runs the page's real model-step paths against a fake setup(), so the evidence is the ops the
+// real code actually sends - one op that leaves the shared preset, then one save of the model selected.
+const modelActionMatch = /async function setupModelAction\(setup, label, url\) \{[\s\S]*?\n\}/.exec(rendererSource);
+const modelSaveMatch = /async function setupModelSave\(setup, chosen, selected, url\) \{[\s\S]*?\n\}/.exec(rendererSource);
+if (!modelActionMatch || !modelSaveMatch) {
+	throw new Error('renderer.js no longer defines setupModelAction/setupModelSave in the form the test extracts and runs');
+}
+const setupModelAction = vm.runInNewContext(`(${modelActionMatch[0]})`) as (
+	setup: (op: string, fields: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+	label: string,
+	url: string,
+) => Promise<Record<string, unknown> | null>;
+const setupModelSave = vm.runInNewContext(`(${modelSaveMatch[0]})`) as (
+	setup: (op: string, fields: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+	chosen: string,
+	selected: string,
+	url: string,
+) => Promise<Record<string, unknown> | null>;
+
+test('shared then use another model, select, save: one op leaves the preset, and the first write is the chosen model', async () => {
+	const calls: [string, Record<string, unknown>][] = [];
+	const setup = (op: string, fields: Record<string, unknown>): Promise<Record<string, unknown>> => {
+		calls.push([op, fields]);
+		return Promise.resolve({ kind: 'view' });
+	};
+	// The shared screen's action is its own op (not the probe that re-answers the shared block), so
+	// main records the session choice instead of repainting the same view.
+	const after = await setupModelAction(setup, 'use another model', 'http://127.0.0.1:11434');
+	assert.equal(after?.kind, 'view', 'the click answers a fresh view');
+	// The chooser that view shows offers the installed models; the user picks one and Continue saves it.
+	const saved = await setupModelSave(setup, 'qwen3:8b', 'qwen3:14b', 'http://127.0.0.1:11434');
+	assert.equal(saved?.kind, 'view');
+	assert.deepEqual(calls.map(([op]) => op), ['useAnotherModel', 'save'], 'leaving the preset writes nothing; the save is the first write');
+	// The field objects come from the page's realm, so their keys and values are checked, not their shape.
+	assert.deepEqual(Object.keys(calls[0][1]), ['url'], 'the leave-preset op carries only the typed address');
+	assert.equal(calls[0][1].url, 'http://127.0.0.1:11434', 'the typed address reaches the op');
+	assert.deepEqual(Object.keys(calls[1][1]), ['model', 'url'], 'the save carries the model and the address only');
+	assert.equal(calls[1][1].model, 'qwen3:8b', 'the save records the model the user selected');
+});
+
+test('the other model-step buttons keep their fixed ops', async () => {
+	const calls: string[] = [];
+	const setup = (op: string): Promise<Record<string, unknown>> => {
+		calls.push(op);
+		return Promise.resolve({ kind: 'view' });
+	};
+	void setupModelAction(setup, 'download qwen3:8b', '');
+	void setupModelAction(setup, 'install Ollama', '');
+	void setupModelAction(setup, 'check again', '');
+	void setupModelAction(setup, 'try again', '');
+	assert.deepEqual(calls, ['pull', 'open', 'detect', 'modelRetry']);
+	// A label with no model-step meaning sends nothing.
+	assert.equal(await setupModelAction((op) => Promise.resolve({ kind: 'view', op }), 'add another account', ''), null);
+});
+

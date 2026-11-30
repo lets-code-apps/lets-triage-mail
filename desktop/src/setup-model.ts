@@ -274,9 +274,13 @@ const runtimeName = (runtime: string): string => RUNTIME_NAMES[runtime] ?? 'a lo
 // Turn one `model detect --json` answer into the step's state. A shared block only wins when it
 // answers (a shared file whose server is off falls through to the probes, per the plan's open risk);
 // a runtime that answers with nothing usable stays `found` and offers the sized download.
-export function stepFromDetect(detect: ModelDetect, memGb: number): { state: ModelStepState; data: ModelStepData } {
+// `useShared` is false once the user has chosen, in this session, to stop using the shared preset
+// ("use another model"): the shared block is then ignored and the ordinary probe result is what the
+// step shows. The shared file on disk is untouched by that choice — only a later `model save` replaces
+// it — so a session that leaves the preset and never saves changes nothing for the other app.
+export function stepFromDetect(detect: ModelDetect, memGb: number, useShared = true): { state: ModelStepState; data: ModelStepData } {
 	const shared = detect.shared;
-	if (shared !== null && shared.reachable && shared.model !== '') {
+	if (useShared && shared !== null && shared.reachable && shared.model !== '') {
 		return {
 			state: 'shared',
 			data: { runtimeName: runtimeName(shared.runtime), url: shared.url, model: shared.model, setBy: shared.setBy, sharedModel: true, memGb },

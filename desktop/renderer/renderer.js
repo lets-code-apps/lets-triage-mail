@@ -768,7 +768,7 @@ function setupContinue() {
 	}
 	if (step === 'model' && !setupModelSaved && setupCurrent.options && setupCurrent.options.length > 0) {
 		setupModelSaved = true;
-		void api.setup('save', { model: setupChosenModel || setupCurrent.selected || '', url: setupAddress }).then(applySetupResult);
+		void setupModelSave((op, fields) => api.setup(op, fields), setupChosenModel, setupCurrent.selected || '', setupAddress).then(applySetupResult);
 		return;
 	}
 	const next = SETUP_STEPS[SETUP_STEPS.indexOf(step) + 1];
@@ -1015,16 +1015,33 @@ function renderSetupActions(actions) {
 	stepBodyEl.append(row);
 }
 
+// The model step's buttons, mapped to one fixed op each (a label never becomes a flag: main builds the
+// argv). Named for its inputs so the node test runs the real click path against a fake setup().
+// "use another model" is its own op, not another plain probe: repeating the probe re-answers the
+// reachable shared block and repaints the same shared screen, so repeated clicks changed nothing
+// (round-3 finding). The new op makes main record the session's choice to stop using the shared preset,
+// and the next view is the ordinary runtime probe with the model chooser. Nothing is written to the
+// shared file by that op; only a later save replaces it.
+async function setupModelAction(setup, label, url) {
+	if (/^download /.test(label)) return await setup('pull', { model: label.slice('download '.length).trim(), url });
+	if (label === 'install Ollama') return await setup('open', {});
+	if (label === 'use another model') return await setup('useAnotherModel', { url });
+	if (label === 'check again') return await setup('detect', { url });
+	if (label === 'try again') return await setup('modelRetry', { url });
+	return null;
+}
+
+// Continue on a model step that shows a chooser: save the model the user clicked, else main's
+// preselection, together with the typed runtime address. Named for its inputs so the node test drives
+// the real save path (round-3 finding: shared → use another → select → save must reach one save op).
+async function setupModelSave(setup, chosen, selected, url) {
+	return await setup('save', { model: chosen || selected || '', url });
+}
+
 function setupAction(label) {
-	if (/^download /.test(label)) return void api.setup('pull', { model: label.slice('download '.length).trim(), url: setupAddress }).then(applySetupResult);
-	if (label === 'install Ollama' || label === 'check again' || label === 'use another model' || label === 'try again') {
-		const op = label === 'install Ollama' ? 'open' : label === 'check again' ? 'detect' : label === 'use another model' ? 'detect' : 'modelRetry';
-		// A probe carries the runtime address the user typed (when there is one), so a nondefault port or
-		// runtime is used instead of the engine's defaults.
-		return void api.setup(op, { url: setupAddress }).then(applySetupResult);
-	}
 	if (label === 'cancel download') return void api.setup('cancelDownload', {}).then(applySetupResult);
 	if (label === 'add another account') return void renderSetupAccounts(setupCurrent);
+	void setupModelAction((op, fields) => api.setup(op, fields), label, setupAddress).then(applySetupResult);
 }
 
 function enterSetup() {

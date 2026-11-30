@@ -74,6 +74,7 @@ export type SetupOp =
 	| 'mode'
 	| 'decline'
 	| 'detect'
+	| 'useAnotherModel'
 	| 'pull'
 	| 'save'
 	| 'modelRetry'

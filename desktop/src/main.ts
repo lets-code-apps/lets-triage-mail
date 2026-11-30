@@ -139,6 +139,7 @@ type SetupSession = {
 	modeChoice: ModeChoice;
 	globals: GlobalView;
 	detect: ModelDetect | null; // the last `model detect --json` answer, or null before the first
+	rejectShared: boolean; // "use another model": stop using the shared preset for this session
 	modelSaved: boolean; // `model save` wrote the shared file: the step is ready
 	checkAnswer: string | null; // the model line of `check --json`, when it answered ("answered a test question")
 	pullState: 'idle' | 'pulling' | 'done' | 'failed' | 'cancelled';
@@ -194,7 +195,7 @@ const accountNames = (config: ConfigView): string[] => (config.ok ? config.accou
 // The model step's state, from main's own last answers: nothing is re-probed to paint a step, so the
 // page cannot make the desktop hit a runtime by asking for a view.
 function modelStepView(session: SetupSession): SetupView {
-	const base = stepFromDetect(session.detect ?? { ok: true, runtimes: [], shared: null, error: null }, MEM_GB);
+	const base = stepFromDetect(session.detect ?? { ok: true, runtimes: [], shared: null, error: null }, MEM_GB, !session.rejectShared);
 	if (session.pullState === 'pulling') {
 		return modelView('downloading', { ...base.data, model: session.pullModel, pull: session.pull });
 	}
@@ -326,6 +327,16 @@ async function runDetect(session: SetupSession, url: unknown): Promise<SetupResu
 	return { kind: 'view', view: modelStepView(session) };
 }
 
+// "use another model" on the shared-model screen: the session records the choice to stop using the
+// shared preset, then probes again. Repeating the plain probe would land on the same shared screen
+// (round-3 finding), because `stepFromDetect` gives a reachable shared block precedence until this
+// flag says otherwise. Nothing here writes the shared file: it stays as the other app left it until
+// a later `model save` replaces it with the model the user picks.
+async function leaveSharedModel(session: SetupSession, url: unknown): Promise<SetupResult> {
+	session.rejectShared = true;
+	return await runDetect(session, url);
+}
+
 // Start a pull through the runtime that answers. The stream's lines update the session, and the
 // download keeps running while the user continues or closes the window (cancel is its own op).
 async function startPull(session: SetupSession, fields: Record<string, unknown>): Promise<SetupResult> {
@@ -383,7 +394,9 @@ async function startPull(session: SetupSession, fields: Record<string, unknown>)
 // of the engine's own `check --json` becomes the ready state's proof when it answers one.
 async function saveModel(session: SetupSession, fields: Record<string, unknown>): Promise<SetupResult> {
 	const answering = session.detect?.runtimes.find((probe) => probe.reachable);
-	const shared = session.detect?.shared;
+	// After "use another model" the save is a replacement for the shared file, so it must describe the
+	// runtime this session probed — not the shared block it deliberately stopped using.
+	const shared = session.rejectShared ? undefined : session.detect?.shared;
 	const model = typeof fields.model === 'string' && fields.model !== '' ? fields.model : session.pullModel;
 	const url = typeof fields.url === 'string' && fields.url !== '' ? fields.url : (answering?.url ?? shared?.url ?? '');
 	const runtime = answering?.runtime ?? shared?.runtime;
@@ -470,6 +483,8 @@ async function setupOp(op: unknown, args: unknown): Promise<SetupResult> {
 			case 'detect':
 			case 'modelRetry':
 				return await runDetect(session, fields.url);
+			case 'useAnotherModel':
+				return await leaveSharedModel(session, fields.url);
 			case 'pull':
 				return await startPull(session, fields);
 			case 'save':
@@ -958,6 +973,7 @@ function boot(): void {
 				modeChoice: 'classify-and-sort',
 				globals,
 				detect: null,
+				rejectShared: false,
 				modelSaved: false,
 				checkAnswer: null,
 				pullState: 'idle',

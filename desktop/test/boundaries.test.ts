@@ -410,7 +410,7 @@ test('the onboarding steps drive the engine and settings end-to-end', () => {
 	assert.equal(/return null;\n\t\t\t\}\n\t\t\t\treturn api\.setup\('start'/.test(renderer), false, 'a failed write must not fall through to start');
 
 	// 8. The chosen model and the typed runtime address feed save/pull/detect, and the address is read live.
-	assert.ok(renderer.includes("api.setup('save', { model: setupChosenModel"), 'Continue saves the chosen model');
+	assert.ok(renderer.includes('setupModelSave((op, fields) => api.setup(op, fields), setupChosenModel'), 'Continue saves the chosen model');
 	assert.ok(renderer.includes("url: setupAddress }"), 'requests carry the typed runtime address');
 	assert.ok(renderer.includes('setupAddress = input.value.trim()'), 'the address field is read live into setupAddress');
 
@@ -429,4 +429,17 @@ test('the onboarding steps drive the engine and settings end-to-end', () => {
 	// 3. The live notification switches hydrate from saved settings, and a silent skip persists both false.
 	assert.ok(main.includes('notifySwitches.notifyReply = settings.notifyReply'), 'boot hydrates the switches from settings');
 	assert.ok(main.includes('settings = skippedInstallSettings(settings)'), 'a silent-skip install turns both switches off');
+
+	// Round-3 finding 1: "use another model" must leave the shared-model screen. The button sends its own
+	// op (a second plain probe re-answers the shared block and repaints the same view); main keeps the
+	// choice for the session, the step view then ignores the shared block, and a save after that choice
+	// describes the runtime this session probed - the shared file is only ever replaced by that save.
+	assert.ok(renderer.includes("setup('useAnotherModel', { url })"), 'the shared screen\'s button is the leave-preset op');
+	assert.equal(/'use another model' \? 'detect'/.test(renderer), false, 'the button is never a repeat of the probe again');
+	const ipc = readFileSync(join(SRC, 'ipc.ts'), 'utf8');
+	assert.ok(ipc.includes("| 'useAnotherModel'"), 'the op is in the closed SetupOp set the main handler validates');
+	assert.ok(main.includes("case 'useAnotherModel':"), 'main answers the new op');
+	assert.match(main, /session\.rejectShared = true;\n\treturn await runDetect\(session, url\);/, 'the choice is recorded before the re-probe');
+	assert.ok(main.includes('MEM_GB, !session.rejectShared)'), 'the step view ignores the shared block once the choice exists');
+	assert.ok(main.includes('session.rejectShared ? undefined : session.detect?.shared'), 'a save after the choice is a replacement, not the preset');
 });
